@@ -296,3 +296,88 @@ INSERT INTO public.categories (name, type, color, icon, is_default, user_id) VAL
   ('Shopping',      'expense',  '#F97316', '🛍️', TRUE, NULL),
   ('Travel',        'expense',  '#14B8A6', '✈️', TRUE, NULL),
   ('Transfer',      'both',     '#9CA3AF', '🔄', TRUE, NULL);
+
+
+-- ============================================================================
+-- Admin module additions — run these blocks in order in the Supabase SQL Editor
+-- ============================================================================
+
+-- 1. Admin flag + email on profiles (anon client can't read auth.users, so we
+--    mirror the email onto profiles for the admin user list)
+ALTER TABLE public.profiles ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.profiles ADD COLUMN email TEXT;
+
+-- Backfill existing rows from auth.users
+UPDATE public.profiles p
+SET email = u.email
+FROM auth.users u
+WHERE p.id = u.id;
+
+-- Keep new signups in sync (replaces the original handle_new_user)
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.profiles (id, full_name, avatar_url, email)
+  VALUES (
+    NEW.id,
+    NEW.raw_user_meta_data ->> 'full_name',
+    NEW.raw_user_meta_data ->> 'avatar_url',
+    NEW.email
+  );
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+
+-- 2. is_admin() helper — SECURITY DEFINER so it can read profiles.is_admin
+--    without recursing through the RLS policies it's used inside of
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER STABLE AS $$
+  SELECT COALESCE((SELECT is_admin FROM public.profiles WHERE id = auth.uid()), FALSE);
+$$;
+
+
+-- 3. activity_logs — minimal login / page-view log written by the client
+CREATE TABLE public.activity_logs (
+  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id    UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  action     TEXT NOT NULL,        -- 'login' | 'page_view'
+  path       TEXT,                 -- route path for page_view events
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_activity_logs_user_id ON public.activity_logs(user_id);
+CREATE INDEX idx_activity_logs_created ON public.activity_logs(created_at DESC);
+
+ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can insert own activity"
+  ON public.activity_logs FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Admins can view all activity"
+  ON public.activity_logs FOR SELECT
+  USING (public.is_admin());
+
+
+-- 4. Admin read-all policies — additional permissive SELECT policies, so
+--    regular users keep their existing "own rows only" access via the
+--    policies defined above and admins additionally see every row
+CREATE POLICY "Admins can view all profiles"
+  ON public.profiles FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all wallets"
+  ON public.wallets FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all transactions"
+  ON public.transactions FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all investments"
+  ON public.investments FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all ai_conversations"
+  ON public.ai_conversations FOR SELECT USING (public.is_admin());
+
+
+-- 5. One-time step — run manually for your own account once the above is applied:
+-- UPDATE public.profiles SET is_admin = true WHERE email = 'your@email.com';

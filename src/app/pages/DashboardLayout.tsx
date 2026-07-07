@@ -1,44 +1,52 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Outlet, Link, useLocation, Navigate } from "react-router";
 import { useAuth } from "@/lib/useAuth";
+import { logActivity } from "@/lib/activity";
 import { Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   LayoutDashboard,
   Wallet,
+  Layers,
   ArrowLeftRight,
   Target,
   TrendingUp,
-  BarChart3,
   Brain,
   FileText,
   User,
-  Settings,
   Menu,
   X,
   Bell,
   Search,
   LogOut,
+  ShieldCheck,
 } from "lucide-react";
 
 const navItems = [
-  { path: "/", icon: LayoutDashboard, label: "Dashboard" },
+  { path: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { path: "/wallets", icon: Wallet, label: "Wallets" },
+  { path: "/accounts", icon: Layers, label: "Accounts" },
   { path: "/transactions", icon: ArrowLeftRight, label: "Transactions" },
   { path: "/goals", icon: Target, label: "Goals" },
   { path: "/investments", icon: TrendingUp, label: "Investments" },
-  { path: "/analytics", icon: BarChart3, label: "Analytics" },
   { path: "/ai-advisor", icon: Brain, label: "AI Advisor" },
   { path: "/reports", icon: FileText, label: "Reports" },
   { path: "/profile", icon: User, label: "Profile" },
-  { path: "/settings", icon: Settings, label: "Settings" },
 ];
+
+const adminNavItem = { path: "/admin", icon: ShieldCheck, label: "Admin" };
 
 export default function DashboardLayout() {
   const location = useLocation();
-  const { user, loading } = useAuth();
+  const { user, loading, isAdmin } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const items = isAdmin ? [...navItems, adminNavItem] : navItems;
+
+  useEffect(() => {
+    if (user) logActivity("page_view", location.pathname);
+  }, [user, location.pathname]);
 
   if (loading) {
     return (
@@ -92,7 +100,7 @@ export default function DashboardLayout() {
 
           <nav className="flex-1 overflow-y-auto py-6 px-3">
             <div className="space-y-2">
-              {navItems.map((item) => {
+              {items.map((item) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === item.path;
 
@@ -191,7 +199,7 @@ export default function DashboardLayout() {
 
                 <nav className="flex-1 overflow-y-auto py-6 px-3">
                   <div className="space-y-2">
-                    {navItems.map((item) => {
+                    {items.map((item) => {
                       const Icon = item.icon;
                       const isActive = location.pathname === item.path;
 

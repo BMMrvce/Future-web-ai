@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { TrendingUp, BarChart3, Download } from "lucide-react";
+import { Emoji } from "@/app/components/Emoji";
 
 export default function Analytics() {
   return (
@@ -83,7 +84,7 @@ export default function Analytics() {
       {/* Key Insights */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
         className="bg-gradient-to-br from-purple-600/20 to-blue-600/20 backdrop-blur-xl border border-purple-500/30 rounded-3xl p-6">
-        <h3 className="text-xl font-semibold mb-4">📊 Key Insights</h3>
+        <h3 className="text-xl font-semibold mb-4 flex items-center gap-2"><Emoji emoji="📊" size={22} /> Key Insights</h3>
         <div className="flex flex-col items-center justify-center py-8">
           <p className="text-gray-400 text-center">Insights will appear here once you add wallets, transactions, and goals.</p>
         </div>

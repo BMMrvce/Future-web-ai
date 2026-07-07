@@ -406,6 +406,112 @@ VALUES
 
 ---
 
+## Step 4.5 — Admin Module Additions
+
+Run these blocks in order in the **SQL Editor** to add an admin panel on top of the existing schema.
+
+### Add `is_admin` and `email` to `profiles`
+
+The anon-key client can't read `auth.users`, so `email` is mirrored onto `profiles` for the admin user list, and `is_admin` gates access to the admin panel.
+
+```sql
+ALTER TABLE public.profiles ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.profiles ADD COLUMN email TEXT;
+
+-- Backfill existing rows from auth.users
+UPDATE public.profiles p
+SET email = u.email
+FROM auth.users u
+WHERE p.id = u.id;
+```
+
+Update the sign-up trigger so new accounts get `email` populated automatically (replaces the function from Step 3):
+
+```sql
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.profiles (id, full_name, avatar_url, email)
+  VALUES (
+    NEW.id,
+    NEW.raw_user_meta_data ->> 'full_name',
+    NEW.raw_user_meta_data ->> 'avatar_url',
+    NEW.email
+  );
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+```
+
+### `is_admin()` helper
+
+`SECURITY DEFINER` lets it read `profiles.is_admin` without recursing through the RLS policies it's used inside of.
+
+```sql
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER STABLE AS $$
+  SELECT COALESCE((SELECT is_admin FROM public.profiles WHERE id = auth.uid()), FALSE);
+$$;
+```
+
+### `activity_logs` — minimal login / page-view log
+
+Written directly by the client on login and on every page navigation.
+
+```sql
+CREATE TABLE public.activity_logs (
+  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id    UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  action     TEXT NOT NULL,        -- 'login' | 'page_view'
+  path       TEXT,                 -- route path for page_view events
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_activity_logs_user_id ON public.activity_logs(user_id);
+CREATE INDEX idx_activity_logs_created ON public.activity_logs(created_at DESC);
+
+ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can insert own activity"
+  ON public.activity_logs FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Admins can view all activity"
+  ON public.activity_logs FOR SELECT
+  USING (public.is_admin());
+```
+
+### Admin read-all policies
+
+These add *additional* permissive `SELECT` policies — Postgres OR's multiple permissive policies together for the same command, so regular users keep their existing "own rows only" access via the policies from Steps 2–3, and admins additionally see every row.
+
+```sql
+CREATE POLICY "Admins can view all profiles"
+  ON public.profiles FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all wallets"
+  ON public.wallets FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all transactions"
+  ON public.transactions FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all investments"
+  ON public.investments FOR SELECT USING (public.is_admin());
+
+CREATE POLICY "Admins can view all ai_conversations"
+  ON public.ai_conversations FOR SELECT USING (public.is_admin());
+```
+
+### Make yourself an admin
+
+One-time manual step — run this for your own account once everything above is applied:
+
+```sql
+UPDATE public.profiles SET is_admin = true WHERE email = 'your@email.com';
+```
+
+---
+
 ## Step 5 — Connect Supabase to the App
 
 ### Install the client

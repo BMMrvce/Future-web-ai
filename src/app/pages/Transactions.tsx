@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Search, Download, Plus, TrendingUp, TrendingDown, Calendar, X, ArrowLeftRight, Loader2 } from "lucide-react";
+import { Search, Plus, TrendingUp, TrendingDown, Calendar, X, ArrowLeftRight, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type TxType = "income" | "expense" | "transfer";
@@ -33,6 +33,9 @@ export default function Transactions() {
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState("All");
+  const [showDateRange, setShowDateRange] = useState(false);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   useEffect(() => {
     fetchAll();
@@ -56,7 +59,9 @@ export default function Transactions() {
   const filtered = transactions.filter(t => {
     const matchSearch = t.name.toLowerCase().includes(searchQuery.toLowerCase());
     const matchType   = filterType === "All" || t.type === filterType.toLowerCase();
-    return matchSearch && matchType;
+    const matchFrom   = !dateFrom || t.date >= dateFrom;
+    const matchTo     = !dateTo   || t.date <= dateTo;
+    return matchSearch && matchType && matchFrom && matchTo;
   });
 
   const handleAdd = async () => {
@@ -146,14 +151,39 @@ export default function Transactions() {
             {["All", "Income", "Expense", "Transfer"].map(o => <option key={o} value={o} className="bg-gray-900">{o}</option>)}
           </select>
         </div>
-        <div className="flex items-center gap-3 mt-4">
-          <button className="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm font-medium transition-all">
-            <Calendar className="w-4 h-4" /> Date Range
+        <div className="flex items-center gap-3 mt-4 flex-wrap">
+          <button onClick={() => setShowDateRange(p => !p)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+              showDateRange || dateFrom || dateTo
+                ? "bg-purple-600/30 text-purple-300 border border-purple-500/40"
+                : "bg-gray-800 hover:bg-gray-700"
+            }`}>
+            <Calendar className="w-4 h-4" />
+            {dateFrom || dateTo ? `${dateFrom || "Any"} → ${dateTo || "Any"}` : "Date Range"}
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm font-medium transition-all">
-            <Download className="w-4 h-4" /> Export
-          </button>
+          {(dateFrom || dateTo) && (
+            <button onClick={() => { setDateFrom(""); setDateTo(""); setShowDateRange(false); }}
+              className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-all">
+              <X className="w-3 h-3" /> Clear
+            </button>
+          )}
         </div>
+
+        {showDateRange && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
+            className="grid grid-cols-2 gap-4 mt-4">
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">From Date</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                className="w-full bg-gray-900/60 border border-purple-500/20 rounded-2xl px-4 py-3 text-white focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">To Date</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                className="w-full bg-gray-900/60 border border-purple-500/20 rounded-2xl px-4 py-3 text-white focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all" />
+            </div>
+          </motion.div>
+        )}
       </motion.div>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}
